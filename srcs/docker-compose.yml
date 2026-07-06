@@ -15,12 +15,14 @@ services:
     networks:
       - inception 		
     healthcheck:
-      test: ["CMD", "mariadb-admin", "--defaults-extra-file=/var/lib/mysql/.healthcheck.cnf", "ping"]
+      test: ["CMD-SHELL",
+      "mariadb-admin --socket=/run/mysqld/mysqld.sock -uroot -p$(cat /run/secrets/db_root_password) ping --silent"
+    ]
       start_period: 60s
       interval: 10s
       timeout: 5s
       retries: 5
-      init: true
+    init: true
 
   wordpress:
     build:
@@ -63,11 +65,11 @@ services:
       - wordpress:/var/www/html
     networks:
       - inception
-     healthcheck:
-       test: ["CMD", "curl", "-f", "-k", "https://localhost"]
-       interval: 10s
-       timeout: 5s
-       retries: 5
+    healthcheck:
+      test: ["CMD", "curl", "-f", "-k", "https://localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     init: true
 
 networks:
@@ -81,7 +83,7 @@ volumes:
       type: none
       o: bind
       device: ${HOME}/data/mariadb
-  wordpress:
+   wordpress:
     driver: local
     driver_opts:
       type: none

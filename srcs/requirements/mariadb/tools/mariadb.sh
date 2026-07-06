@@ -4,15 +4,14 @@ set -eu
 
 DATA_DIR="/var/lib/mysql"
 
-# Read Docker secrets
 MYSQL_ROOT_PASSWORD=$(cat /run/secrets/db_root_password)
 MYSQL_PASSWORD=$(cat /run/secrets/db_password)
 
-# Create runtime directory
 mkdir -p /run/mysqld
-chown -R mysql:mysql /run/mysqld "$DATA_DIR"
+chown -R mysql:mysql /run/mysqld
+chown -R mysql:mysql "$DATA_DIR"
 
-# First start only
+# Initialize the database only once
 if [ ! -d "$DATA_DIR/mysql" ]; then
 	echo "Initializing MariaDB..."
 
@@ -25,21 +24,24 @@ if [ ! -d "$DATA_DIR/mysql" ]; then
 	mariadbd \
 		--user=mysql \
 		--datadir="$DATA_DIR" \
-		--bind-address=127.0.0.1 \
-		--skip-networking=0 &
+		--socket=/run/mysqld/mysqld.sock \
+		--bind-address=127.0.0.1 &
 
 	PID=$!
 
 	echo "Waiting for MariaDB..."
 
-	until mariadb-admin ping --silent >/dev/null 2>&1
+	until mariadb-admin \
+		--socket=/run/mysqld/mysqld.sock \
+		ping --silent >/dev/null 2>&1
 	do
 		sleep 1
 	done
 
 	echo "Creating database and users..."
 
-	mariadb -u root <<EOF
+	mariadb \
+		--socket=/run/mysqld/mysqld.sock <<EOF
 ALTER USER 'root'@'localhost'
 IDENTIFIED BY '${MYSQL_ROOT_PASSWORD}';
 
@@ -58,14 +60,24 @@ EOF
 	echo "Stopping temporary MariaDB..."
 
 	mariadb-admin \
+		--socket=/run/mysqld/mysqld.sock \
 		-u root \
-		-p"${MYSQL_ROOT_PASSWORD}" shutdown
+		-p"${MYSQL_ROOT_PASSWORD}" \
+		shutdown
 
 	wait "$PID"
 fi
+
+echo "Fixing permissions..."
+
+chown -R mysql:mysql "$DATA_DIR"
+chown -R mysql:mysql /run/mysqld
 
 echo "Starting MariaDB..."
 
 exec mariadbd \
 	--user=mysql \
+	--datadir="$DATA_DIR" \
+	--socket=/run/mysqld/mysqld.sock \
+	--bind-address=0.0.0.0 \
 	--console
