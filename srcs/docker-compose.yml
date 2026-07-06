@@ -1,4 +1,3 @@
-
 services:
   mariadb:
     build:
@@ -12,10 +11,17 @@ services:
       - db_root_password
       - db_password
     volumes:
-      - mariadb_data:/var/lib/mysql
+      - mariadb:/var/lib/mysql
     networks:
       - inception 		
-  
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "--defaults-extra-file=/var/lib/mysql/.healthcheck.cnf", "ping"]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      init: true
+
   wordpress:
     build:
       context: ./requirements/wordpress
@@ -23,7 +29,8 @@ services:
     container_name: wordpress
     restart: unless-stopped
     depends_on:
-      - mariadb
+      mariadb:
+        condition: service_healthy
     env_file:
       - .env
     secrets:
@@ -31,9 +38,15 @@ services:
       - wp_admin_password
       - wp_user_password
     volumes:
-      - wordpress_data:/var/www/html
+      - wordpress:/var/www/html
     networks:
       - inception
+    healthcheck:
+      test: ["CMD", "test", "-f", "/var/www/html/wp-login.php"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    init: true
   
   nginx:
     build:
@@ -42,24 +55,38 @@ services:
     container_name: nginx
     restart: unless-stopped
     depends_on:
-      - wordpress
+      wordpress:
+        condition: service_healthy
     ports:
       - "443:443"
     volumes:
-      - wordpress_data:/var/www/html
+      - wordpress:/var/www/html
     networks:
       - inception
+     healthcheck:
+       test: ["CMD", "curl", "-f", "-k", "https://localhost"]
+       interval: 10s
+       timeout: 5s
+       retries: 5
+    init: true
 
 networks:
   inception:
     driver: bridge
 
 volumes:
-  wordpress_data:
+   mariadb:
     driver: local
-
-  mariadb_data:
+    driver_opts:
+      type: none
+      o: bind
+      device: ${HOME}/data/mariadb
+  wordpress:
     driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${HOME}/data/wordpress
 
 secrets:
   db_root_password:
